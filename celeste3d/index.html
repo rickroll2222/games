@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+    <base href="https://cdn.jsdelivr.net/gh/rickroll2222/games/celeste3d/"><head>
+<html lang="en-us"><script>(function(){try{if(window.__nfAudioHook)return;var AC=window.AudioContext||window.webkitAudioContext;if(!AC||!window.AudioNode)return;window.__nfAudioHook=true;window.__nfAudioStreams=window.__nfAudioStreams||[];var ensureTap=function(c){if(!c.__nfTap){c.__nfTap=c.createMediaStreamDestination();window.__nfAudioStreams.push(c.__nfTap.stream);}return c.__nfTap;};var oc=window.AudioNode.prototype.connect;window.AudioNode.prototype.connect=function(d){var r=oc.apply(this,arguments);try{var c=this.context;if(c&&d===c.destination)oc.call(this,ensureTap(c));}catch(e){}return r;};var wrap=function(C){var P=function(){var c=Reflect.construct(C,arguments,P);try{ensureTap(c);}catch(e){}return c;};P.prototype=C.prototype;return P;};if(window.AudioContext)window.AudioContext=wrap(window.AudioContext);if(window.webkitAudioContext)window.webkitAudioContext=wrap(window.webkitAudioContext);}catch(e){}})();</script>
+  <head><script>(function(){try{if(window.__nfAudioHook)return;var AC=window.AudioContext||window.webkitAudioContext;if(!AC||!window.AudioNode)return;window.__nfAudioHook=true;window.__nfAudioStreams=window.__nfAudioStreams||[];var ensureTap=function(c){if(!c.__nfTap){c.__nfTap=c.createMediaStreamDestination();window.__nfAudioStreams.push(c.__nfTap.stream);}return c.__nfTap;};var oc=window.AudioNode.prototype.connect;window.AudioNode.prototype.connect=function(d){var r=oc.apply(this,arguments);try{var c=this.context;if(c&&d===c.destination)oc.call(this,ensureTap(c));}catch(e){}return r;};var wrap=function(C){var P=function(){var c=Reflect.construct(C,arguments,P);try{ensureTap(c);}catch(e){}return c;};P.prototype=C.prototype;return P;};if(window.AudioContext)window.AudioContext=wrap(window.AudioContext);if(window.webkitAudioContext)window.webkitAudioContext=wrap(window.webkitAudioContext);}catch(e){}})();</script>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>Unity WebGL Player | Celeste 3D</title>
+
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+        background: #231F20;
+      }
+
+      #unity-container {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+      }
+
+      #unity-canvas {
+        width: 100vw;
+        height: 100vh;
+        display: block;
+      }
+
+
+      #loading-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background: #231F20;
+        color: white;
+        font-family: sans-serif;
+      }
+
+      #bar-bg {
+        width: 300px;
+        height: 12px;
+        background: #444;
+        border-radius: 6px;
+        overflow: hidden;
+        margin-top: 12px;
+      }
+
+      #bar-fill {
+        width: 0%;
+        height: 100%;
+        background: #4ade80;
+        transition: width 0.1s linear;
+      }
+    </style>
+  </head>
+
+  <body>
+
+    <div id="unity-container">
+      <canvas id="unity-canvas"></canvas>
+
+
+      <div id="loading-overlay">
+        <div>Loading Celeste 3D...</div>
+        <div id="bar-bg">
+          <div id="bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <script src="celeste3d/build.loader.js"></script>
+    <script>
+      const canvas = document.querySelector("#unity-canvas");
+      const overlay = document.querySelector("#loading-overlay");
+      const bar = document.querySelector("#bar-fill");
+
+      createUnityInstance(canvas, {
+        dataUrl: "celeste3d/build.data",
+        frameworkUrl: "celeste3d/build.framework.js",
+        codeUrl: "celeste3d/build.wasm",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "Celeste",
+        productVersion: "0.1",
+      }, (progress) => {
+        
+        bar.style.width = (progress * 100) + "%";
+      }).then((unityInstance) => {
+   
+        overlay.style.display = "none";
+      });
+    </script>
+
+  </body>
+</html>
