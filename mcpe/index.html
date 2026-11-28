@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <title>Game - WebAssembly Port</title>
+    <link rel="manifest" href="manifest.json?v=game-web-f0f68fd911bc831e">
+    <link rel="icon" type="image/png" href="icon.webp?v=game-web-f0f68fd911bc831e">
+    <link rel="preload" as="image" media="(orientation: landscape)"
+        href="/launch/Default-Landscape~ipad.webp?v=game-web-f0f68fd911bc831e" fetchpriority="high">
+    <link rel="preload" as="image" media="(orientation: portrait)"
+        href="/launch/Default@2x.png?v=game-web-f0f68fd911bc831e" fetchpriority="high">
+
+<script>
+(function () {
+    "use strict";
+
+    var mergedData = null;
+    var mergePromise = null;
+
+    async function loadMinecraftData() {
+        if (mergedData) return mergedData;
+        if (mergePromise) return mergePromise;
+
+        mergePromise = (async function () {
+            var parts = [];
+
+            for (var i = 1; i <= 3; i++) {
+                var url = "minecraft.data.part" + i + "?" +
+                    MCPE_ASSET_QUERY;
+
+                console.log("[Data Loader] Loading part " + i + "/3");
+
+                var response = await fetch(url);
+
+                if (!response.ok) {
+                    throw new Error(
+                        "Failed to load minecraft.data.part" + i +
+                        ": HTTP " + response.status
+                    );
+                }
+
+                parts.push(await response.arrayBuffer());
+            }
+
+            var totalSize = parts.reduce(function (sum, part) {
+                return sum + part.byteLength;
+            }, 0);
+
+            var merged = new Uint8Array(totalSize);
+            var offset = 0;
+
+            parts.forEach(function (part) {
+                merged.set(new Uint8Array(part), offset);
+                offset += part.byteLength;
+            });
+
+            mergedData = merged.buffer;
+
+            console.log(
+                "[Data Loader] minecraft.data merged:",
+                (totalSize / 1024 / 1024).toFixed(2),
+                "MB"
+            );
+
+            return mergedData;
+        })();
+
+        try {
+            return await mergePromise;
+        } catch (error) {
+            mergePromise = null;
+            throw error;
+        }
+    }
+
+    window.__loadMinecraftData = loadMinecraftData;
+
+})();
+</script>
+
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+        }
+
+        #canvas {
+            position: fixed;
+            top: env(safe-area-inset-top, 0px);
+            left: env(safe-area-inset-left, 0px);
+            right: env(safe-area-inset-right, 0px);
+            bottom: env(safe-area-inset-bottom, 0px);
+            width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+            height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+            display: block;
+            outline: none;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            touch-action: none;
+        }
+
+        @media (display-mode: standalone) {
+            #canvas {
+                bottom: 0;
+                height: calc(100dvh - env(safe-area-inset-top, 0px));
+            }
+        }
+
+        #loading {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            overflow: hidden;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            box-sizing: border-box;
+            padding: 24px max(24px, env(safe-area-inset-right, 0px))
+                max(28px, calc(env(safe-area-inset-bottom, 0px) + 20px))
+                max(24px, env(safe-area-inset-left, 0px));
+            background: #05070a;
+            color: #fff;
+            text-align: center;
+            opacity: 1;
+            transition: opacity 0.18s ease;
+        }
+
+        #loading.is-hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #loading[hidden] {
+            display: none;
+        }
+
+        #loading-visual,
+        #loading-shade {
+            position: absolute;
+            inset: 0;
+        }
+
+        #loading-visual {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            display: block;
+        }
+
+        #loading-visual > img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            object-fit: cover;
+            object-position: center;
+        }
+
+        #loading-shade {
+            background:
+                linear-gradient(180deg, rgba(0, 0, 0, 0.08) 35%, rgba(0, 0, 0, 0.76) 100%),
+                radial-gradient(circle at center, transparent 35%, rgba(0, 0, 0, 0.24) 100%);
+        }
+
+        #loading-panel {
+            position: relative;
+            z-index: 1;
+            width: min(520px, 100%);
+            padding: 14px 18px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 12px;
+            background: rgba(5, 7, 10, 0.62);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+            backdrop-filter: blur(7px);
+            -webkit-backdrop-filter: blur(7px);
+        }
+
+        #status {
+            margin: 0;
+            font-size: clamp(15px, 2.2vw, 18px);
+            font-weight: 600;
+            line-height: 1.35;
+            letter-spacing: 0.01em;
+        }
+
+        .error-message {
+            display: none;
+            margin: 8px 0 0;
+            color: #fecaca;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        #startup-actions {
+            display: none;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 14px;
+        }
+
+        #startup-actions button,
+        #startup-actions a {
+            min-height: 38px;
+            padding: 8px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.34);
+            border-radius: 7px;
+            background: rgba(28, 31, 36, 0.92);
+            color: #fff;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        #startup-actions button:hover,
+        #startup-actions button:focus-visible,
+        #startup-actions a:hover,
+        #startup-actions a:focus-visible {
+            background: rgba(48, 53, 61, 0.96);
+            border-color: rgba(255, 255, 255, 0.58);
+        }
+
+        #startup-actions button:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #loading {
+                transition: none;
+            }
+        }
+
+        #storage-tool-button {
+            position: fixed;
+            right: 12px;
+            bottom: 12px;
+            z-index: 30;
+            display: none;
+            padding: 8px 12px;
+            border: 2px solid #1a1a1a;
+            background: rgba(64, 64, 64, 0.9);
+            color: #fff;
+            font: 12px/1 monospace;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="loading" role="status" aria-live="polite">
+        <picture id="loading-visual" class="loading-launch" aria-hidden="true">
+            <source media="(orientation: portrait)"
+                srcset="/launch/Default.png?v=game-web-f0f68fd911bc831e 1x, /launch/Default@2x.png?v=game-web-f0f68fd911bc831e 2x">
+            <img src="/launch/Default-Landscape~ipad.png?v=game-web-f0f68fd911bc831e" alt="" fetchpriority="high" decoding="async">
+        </picture>
+        <div id="loading-shade" aria-hidden="true"></div>
+        <div id="loading-panel">
+            <p id="status">Loading game files…</p>
+            <p id="error" class="error-message"></p>
+            <div id="startup-actions">
+                <button id="retry-latest" type="button">Retry latest</button>
+                <button id="try-cached" type="button">Try saved version</button>
+                <button id="download-fresh" type="button">Download fresh copy</button>
+                <a href="/world-recovery.html">Export worlds</a>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <button id="storage-tool-button" type="button">Export worlds</button>
+    <script>
+        window.__mcpeStartupSignals = window.__mcpeStartupSignals || { loaded: [], failed: [] };
+        window.__mcpeScriptLoaded = function (name) {
+            window.__mcpeStartupSignals.loaded.push({
+                name: String(name || ''),
+                time: Date.now()
+            });
+        };
+        window.__mcpeScriptFailed = function (name) {
+            window.__mcpeStartupSignals.failed.push({
+                name: String(name || ''),
+                time: Date.now()
+            });
+        };
+    </script>
+    <script>
+        (function () {
+            if (typeof window === 'undefined' || !window.location) {
+                return;
+            }
+            if (typeof window.__ORYNX_ACCOUNT_ORIGIN === 'string' && window.__ORYNX_ACCOUNT_ORIGIN) {
+                return;
+            }
+            try {
+                var remembered = window.localStorage ? window.localStorage.getItem('orynx_account_origin') : '';
+                if (remembered) {
+                    window.__ORYNX_ACCOUNT_ORIGIN = remembered;
+                    return;
+                }
+            } catch (err) {}
+            try {
+                var current = new URL(window.location.origin);
+                var hostname = current.hostname.toLowerCase();
+                if (hostname.indexOf('game.') === 0) {
+                    current.hostname = 'account.' + hostname.slice(5);
+                    window.__ORYNX_ACCOUNT_ORIGIN = current.origin;
+                    return;
+                }
+                if ((hostname === 'localhost' || hostname === '127.0.0.1') && current.port !== '3000') {
+                    current.port = '3000';
+                    window.__ORYNX_ACCOUNT_ORIGIN = current.origin;
+                }
+            } catch (err) {}
+        })();
+    </script>
+    <script defer src="mp3-browser-adapter.js?v=game-web-f0f68fd911bc831e"></script>
+    <script defer src="music-library.js?v=game-web-f0f68fd911bc831e"
+        onload="window.__mcpeScriptLoaded('music-library.js')"
+        onerror="console.warn('[MusicLibrary] Optional music controls failed to load.')"></script>
+    <script defer src="MCPEBridge.js?v=game-web-f0f68fd911bc831e" onload="window.__mcpeScriptLoaded('MCPEBridge.js')" onerror="window.__mcpeScriptFailed('MCPEBridge.js')"></script>
+    <script defer src="cosmetics-bridge.js?v=game-web-f0f68fd911bc831e" onload="window.__mcpeScriptLoaded('cosmetics-bridge.js')" onerror="window.__mcpeScriptFailed('cosmetics-bridge.js')"></script>
+    <script defer src="idbfs-region-compactor.js?v=game-web-f0f68fd911bc831e" onload="window.__mcpeScriptLoaded('idbfs-region-compactor.js')" onerror="window.__mcpeScriptFailed('idbfs-region-compactor.js')"></script>
+    <script>
+        // Set canvas pixel resolution to match window size (DPR-aware, capped for mobile)
+        var canvas = null;
+        var _resizeTimer = null;
+        var _canvasObserver = null;
+        var _canvasBindAttempts = 0;
+        var _webglRecoveryBound = false;
+        var _webglContextLost = false;
+        var _webglContextRecoverTimer = null;
+        var _webglRecoveryReloadMarker = 'mcpe-webgl-context-reload-once';
+        var _deferredCanvasResize = false;
+        var _viewportSettleTimer = null;
+        var _viewportSettleTimerLate = null;
+        var _lastInvalidResizeLogAt = 0;
+
+        function getCanvasPixelLimits() {
+            // Keep a conservative cap to avoid huge backbuffers causing
+            // context loss on high-DPI / high-resolution displays.
+            var fullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            var maxDimension = fullscreen ? 2560 : 4096;
+            var maxPixels = fullscreen ? (2560 * 1440) : (maxDimension * maxDimension);
+            return { maxDimension: maxDimension, maxPixels: maxPixels };
+        }
+
+        function bindWebglContextRecovery(activeCanvas) {
+            if (!activeCanvas || _webglRecoveryBound) {
+                return;
+            }
+            _webglRecoveryBound = true;
+
+            activeCanvas.addEventListener('webglcontextlost', function (event) {
+                if (event && typeof event.preventDefault === 'function') {
+                    event.preventDefault();
+                }
+                _webglContextLost = true;
+                if (window._mcpePhotoCaptureWidth ||
+                    window._mcpePhotoCaptureEncodeState === 1) {
+                    window._mcpePhotoCaptureEncodeState = -1;
+                    if (window._mcpePhotoCaptureEncodeTimer) {
+                        clearTimeout(window._mcpePhotoCaptureEncodeTimer);
+                        window._mcpePhotoCaptureEncodeTimer = 0;
+                    }
+                    if (window._mcpePhotoCaptureRestoreTimer) {
+                        clearTimeout(window._mcpePhotoCaptureRestoreTimer);
+                        window._mcpePhotoCaptureRestoreTimer = 0;
+                    }
+                    if (typeof window._mcpeRestorePhotoCaptureCanvas === 'function') {
+                        try {
+                            window._mcpeRestorePhotoCaptureCanvas();
+                        } catch (e) {
+                            console.error('[Photo Mode] Context-loss recovery failed:', e);
+                        }
+                    }
+                }
+                if (_webglContextRecoverTimer) {
+                    clearTimeout(_webglContextRecoverTimer);
+                    _webglContextRecoverTimer = null;
+                }
+                showStartupError('WebGL context lost. Attempting to recover graphics...', false);
+                _webglContextRecoverTimer = setTimeout(function () {
+                    if (!_webglContextLost) {
+                        return;
+                    }
+                    var shouldReload = true;
+                    try {
+                        if (sessionStorage.getItem(_webglRecoveryReloadMarker)) {
+                            shouldReload = false;
+                        } else {
+                            sessionStorage.setItem(_webglRecoveryReloadMarker, '1');
+                        }
+                    } catch (e) { }
+
+                    if (shouldReload) {
+                        window.location.reload();
+                    } else {
+                        showStartupError('WebGL context recovery failed. Refresh the page or lower browser zoom/DPI.', true);
+                    }
+                }, 3000);
+            }, false);
+
+            activeCanvas.addEventListener('webglcontextrestored', function () {
+                _webglContextLost = false;
+                if (_webglContextRecoverTimer) {
+                    clearTimeout(_webglContextRecoverTimer);
+                    _webglContextRecoverTimer = null;
+                }
+                try { sessionStorage.removeItem(_webglRecoveryReloadMarker); } catch (e) { }
+                var errorElement = document.getElementById('error');
+                if (errorElement) {
+                    errorElement.style.display = 'none';
+                }
+                if (_mcpeStartupCompleted) {
+                    setStartupShellVisible(false);
+                }
+                resizeCanvas();
+            }, false);
+        }
+
+        function resolveCanvas() {
+            return document.getElementById('canvas') || document.querySelector('canvas');
+        }
+        function ensureCanvas() {
+            canvas = resolveCanvas();
+            if (canvas && window.Module) {
+                window.Module.canvas = canvas;
+            }
+            return canvas;
+        }
+        function isKeyboardOverlayActive() {
+            return !!(window.MCPEBridge && MCPEBridge.keyboard && MCPEBridge.keyboard.visible);
+        }
+        function isWorldImportPickerActive() {
+            return !!(window.__mcpeWorldImportPickerState && window.__mcpeWorldImportPickerState.cleanup);
+        }
+        function isLikelyTouchViewport() {
+            try {
+                if (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) return true;
+                if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+            } catch (e) { }
+            return false;
+        }
+        function shouldDeferCanvasResize() {
+            return isKeyboardOverlayActive() ||
+                isWorldImportPickerActive() ||
+                !!window._mcpePhotoCaptureWidth;
+        }
+        function requestDeferredCanvasResize() {
+            _deferredCanvasResize = true;
+        }
+        function scheduleViewportSettleResize() {
+            if (!isLikelyTouchViewport()) {
+                return;
+            }
+            if (_viewportSettleTimer) clearTimeout(_viewportSettleTimer);
+            if (_viewportSettleTimerLate) clearTimeout(_viewportSettleTimerLate);
+            _viewportSettleTimer = setTimeout(function () {
+                _viewportSettleTimer = null;
+                flushDeferredCanvasResize(true);
+            }, 180);
+            _viewportSettleTimerLate = setTimeout(function () {
+                _viewportSettleTimerLate = null;
+                flushDeferredCanvasResize(true);
+            }, 650);
+        }
+        function flushDeferredCanvasResize(force) {
+            if (_webglContextLost) {
+                requestDeferredCanvasResize();
+                return;
+            }
+            if (force !== true && shouldDeferCanvasResize()) {
+                requestDeferredCanvasResize();
+                return;
+            }
+            if (!_deferredCanvasResize && force !== true) {
+                return;
+            }
+            _deferredCanvasResize = false;
+            resizeCanvas();
+            if (_resizeTimer) clearTimeout(_resizeTimer);
+            _resizeTimer = setTimeout(resizeCanvas, 100);
+        }
+        window.__mcpeFlushDeferredCanvasResize = function () {
+            flushDeferredCanvasResize(false);
+        };
+        function resizeCanvas() {
+            var activeCanvas = ensureCanvas();
+            if (!activeCanvas) {
+                return;
+            }
+            if (shouldDeferCanvasResize()) {
+                requestDeferredCanvasResize();
+                return;
+            }
+            var dpr = (window.MCPEBridge && typeof window.MCPEBridge.getEffectiveDevicePixelRatio === 'function')
+                ? window.MCPEBridge.getEffectiveDevicePixelRatio()
+                : Math.min(window.devicePixelRatio || 1, 2.0);
+            var rect = activeCanvas.getBoundingClientRect();
+            var w = rect.width;
+            var h = rect.height;
+            if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) {
+                var now = Date.now();
+                if (now - _lastInvalidResizeLogAt > 5000) {
+                    _lastInvalidResizeLogAt = now;
+                    console.warn('[Web-Port] Ignoring invalid canvas rect during viewport transition:', w, h);
+                }
+                requestDeferredCanvasResize();
+                scheduleViewportSettleResize();
+                return;
+            }
+            var logicalW = Math.max(1, (w * dpr) | 0);
+            var logicalH = Math.max(1, (h * dpr) | 0);
+            var pw = logicalW;
+            var ph = logicalH;
+            var caps = getCanvasPixelLimits();
+            var totalPixels = pw * ph;
+            var scale = 1.0;
+            if (pw > caps.maxDimension || ph > caps.maxDimension) {
+                scale = Math.min(scale, caps.maxDimension / Math.max(pw, ph));
+            }
+            if (totalPixels > caps.maxPixels) {
+                scale = Math.min(scale, Math.sqrt(caps.maxPixels / totalPixels));
+            }
+            if (scale < 1.0 && isFinite(scale) && scale > 0) {
+                pw = Math.max(1, (pw * scale) | 0);
+                ph = Math.max(1, (ph * scale) | 0);
+            }
+            activeCanvas.width = pw;
+            activeCanvas.height = ph;
+            window._mcpeReportedScreen = { w: pw, h: ph, t: Date.now() };
+        }
+        function bindCanvas() {
+            var activeCanvas = ensureCanvas();
+            if (!activeCanvas) {
+                if (_canvasBindAttempts < 20) {
+                    _canvasBindAttempts++;
+                    setTimeout(bindCanvas, 50);
+                } else {
+                    console.error('[Web-Port] Canvas element was not found. WebGL bootstrap aborted.');
+                    var errorElement = document.getElementById('error');
+                    if (errorElement) {
+                        errorElement.textContent = 'Canvas element missing. Check cached HTML or browser extensions.';
+                        errorElement.style.display = 'block';
+                    }
+                }
+                return;
+            }
+            resizeCanvas();
+            bindWebglContextRecovery(activeCanvas);
+            if (typeof ResizeObserver !== 'undefined' && !_canvasObserver) {
+                _canvasObserver = new ResizeObserver(function () {
+                    requestAnimationFrame(resizeCanvas);
+                });
+                _canvasObserver.observe(activeCanvas);
+            }
+        }
+        // Debounced version for external resize events to avoid rapid-fire calls
+        function debouncedResize() {
+            if (shouldDeferCanvasResize()) {
+                requestDeferredCanvasResize();
+                scheduleViewportSettleResize();
+                return;
+            }
+            resizeCanvas(); // Immediate sync to fix graphical glitch on resize
+            if (_resizeTimer) clearTimeout(_resizeTimer);
+            _resizeTimer = setTimeout(resizeCanvas, 100);
+            scheduleViewportSettleResize();
+        }
+        bindCanvas();
+        window.resizeGame = resizeCanvas;
+
+        window.addEventListener('resize', debouncedResize);
+        window.addEventListener('orientationchange', function () {
+            setTimeout(resizeCanvas, 300);
+            setTimeout(resizeCanvas, 800);
+        });
+        if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+            window.visualViewport.addEventListener('resize', debouncedResize);
+            window.visualViewport.addEventListener('scroll', debouncedResize);
+        }
+
+
+        function loadRtcConfig() {
+            return fetch('/rtc-config', {
+                cache: 'no-store',
+                credentials: 'same-origin'
+            })
+                .then(function (res) {
+                    if (!res.ok) throw new Error('RTC config request failed: ' + res.status);
+                    return res.json();
+                })
+                .then(function (config) {
+                    if (!config || typeof config !== 'object') return;
+                    window.__MCPE_MULTIPLAYER_PROTOCOL = Number(config.multiplayerProtocol) === 3 ? 3 : 2;
+                    if (Array.isArray(config.iceServers) && config.iceServers.length > 0) {
+                        window.__MCPE_ICE_SERVERS = config.iceServers;
+                    }
+                    if (typeof config.accountOrigin === 'string' && config.accountOrigin) {
+                        window.__ORYNX_ACCOUNT_ORIGIN = config.accountOrigin;
+                        try {
+                            localStorage.setItem('orynx_account_origin', config.accountOrigin);
+                        } catch (err) {}
+                    }
+                    window.__MCPE_ICE_TRANSPORT_POLICY = config.iceTransportPolicy === 'relay' ? 'relay' : 'all';
+                    if (config.relay && typeof config.relay === 'object') {
+                        window.__MCPE_RELAY_CONFIG = {
+                            maxWsBufferedAmount: Number(config.relay.maxWsBufferedAmount) || undefined,
+                            maxRelayQueueBytes: Number(config.relay.maxRelayQueueBytes) || undefined,
+                            maxRelayQueueAgeMs: Number(config.relay.maxRelayQueueAgeMs) || undefined,
+                            joinSyncGraceMs: Number(config.relay.joinSyncGraceMs) || undefined,
+                            joinWarmupMaxPackets: Number(config.relay.joinWarmupMaxPackets) || undefined,
+                            host: config.relay.host && typeof config.relay.host === 'object' ? {
+                                maxWsBufferedAmount: Number(config.relay.host.maxWsBufferedAmount) || undefined,
+                                maxRelayQueueBytes: Number(config.relay.host.maxRelayQueueBytes) || undefined,
+                                maxRelayQueueAgeMs: Number(config.relay.host.maxRelayQueueAgeMs) || undefined,
+                                joinSyncGraceMs: Number(config.relay.host.joinSyncGraceMs) || undefined,
+                                joinWarmupMaxPackets: Number(config.relay.host.joinWarmupMaxPackets) || undefined
+                            } : undefined
+                        };
+                    }
+                })
+                .catch(function (err) {
+                    console.warn('[RTC] Using default ICE config:', err && err.message ? err.message : err);
+                });
+        }
+
+        var MCPE_WEB_BUILD_ID = 'game-web-f0f68fd911bc831e';
+        var MCPE_ASSET_QUERY = 'v=game-web-f0f68fd911bc831e';
+        var _mcpeBootstrapReady = false;
+        var _mcpeFirstFrameReady = false;
+        var _mcpeStartupCompleted = false;
+        var _mcpeStartupStage = 'Loading game files…';
+        var _mcpeStartupStageAt = Date.now();
+        var _mcpeStartupWatchdogTimer = null;
+        var _mcpeLoadingHideTimer = null;
+        var _mcpeSlowWarningShown = false;
+        var _mcpeCacheAttempts = 0;
+        var _mcpeCacheCompleted = false;
+        var _mcpeCacheJobPending = false;
+        var _mcpeCacheRetryTimer = null;
+        window.__mcpePersistentStorageLoaded = false;
+        window.__mcpePersistentStorageLoadFailed = false;
+        var _bootStatusText = 'Loading game files…';
+
+        function clearRecoveryQuery(name) {
+            try {
+                var url = new URL(window.location.href);
+                if (!url.searchParams.has(name)) return;
+                url.searchParams.delete(name);
+                window.history.replaceState(window.history.state, '', url.toString());
+            } catch (e) { }
+        }
+
+        clearRecoveryQuery('preferCache');
+        clearRecoveryQuery('retry');
+
+        function noteStartupStage(stage) {
+            _mcpeStartupStage = String(stage || _mcpeStartupStage || 'Loading game files…');
+            _mcpeStartupStageAt = Date.now();
+        }
+
+        function setBootStatus(text, stage) {
+            if (_mcpeStartupCompleted) return;
+            if (_mcpeSlowWarningShown) {
+                _mcpeSlowWarningShown = false;
+                var warningElement = document.getElementById('error');
+                var actionsElement = document.getElementById('startup-actions');
+                if (warningElement) warningElement.style.display = 'none';
+                if (actionsElement) actionsElement.style.display = 'none';
+            }
+            _bootStatusText = String(text || 'Starting game…');
+            noteStartupStage(stage || _bootStatusText);
+            renderStatus();
+        }
+
+        function getStartupSignalStore() {
+            return window.__mcpeStartupSignals || { loaded: [], failed: [] };
+        }
+
+        function flushStartupScriptSignals() {
+            var signals = getStartupSignalStore();
+            if (signals.failed && signals.failed.length > 0) {
+                var failedScript = signals.failed[signals.failed.length - 1];
+                var failedMessage = 'Failed to load ' + (failedScript && failedScript.name ? failedScript.name : 'startup script') + '.';
+                showStartupError(failedMessage, true);
+                return false;
+            }
+            if (signals.loaded && signals.loaded.length > 0) {
+                var lastLoaded = signals.loaded[signals.loaded.length - 1];
+                if (lastLoaded && lastLoaded.name) {
+                    noteStartupStage('loaded ' + lastLoaded.name);
+                }
+            }
+            return true;
+        }
+
+        window.__mcpeScriptLoaded = function (name) {
+            var signals = getStartupSignalStore();
+            signals.loaded.push({
+                name: String(name || ''),
+                time: Date.now()
+            });
+            flushStartupScriptSignals();
+        };
+
+        window.__mcpeScriptFailed = function (name) {
+            var signals = getStartupSignalStore();
+            signals.failed.push({
+                name: String(name || ''),
+                time: Date.now()
+            });
+            flushStartupScriptSignals();
+        };
+
+        function armStartupWatchdog(delayMs) {
+            if (_mcpeStartupCompleted) return;
+            if (_mcpeStartupWatchdogTimer) {
+                clearTimeout(_mcpeStartupWatchdogTimer);
+            }
+            _mcpeStartupWatchdogTimer = setTimeout(function () {
+                _mcpeStartupWatchdogTimer = null;
+                if (_mcpeStartupCompleted) return;
+                if (!flushStartupScriptSignals()) return;
+                var idleMs = Date.now() - _mcpeStartupStageAt;
+                if (idleMs < delayMs) {
+                    armStartupWatchdog(delayMs);
+                    return;
+                }
+                showStartupError('This is taking longer than expected.', true,
+                    'The game is still trying to start. You can wait or choose a recovery option.', true);
+            }, delayMs);
+        }
+
+        function setStartupShellVisible(visible) {
+            var loadingElement = document.getElementById('loading');
+            if (!loadingElement) return;
+            if (_mcpeLoadingHideTimer) {
+                clearTimeout(_mcpeLoadingHideTimer);
+                _mcpeLoadingHideTimer = null;
+            }
+            if (visible) {
+                loadingElement.hidden = false;
+                loadingElement.classList.remove('is-hidden');
+                return;
+            }
+            loadingElement.classList.add('is-hidden');
+            var reduceMotion = false;
+            try {
+                reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            } catch (e) { }
+            _mcpeLoadingHideTimer = setTimeout(function () {
+                _mcpeLoadingHideTimer = null;
+                if (_mcpeStartupCompleted) loadingElement.hidden = true;
+            }, reduceMotion ? 0 : 190);
+        }
+
+        function showStartupError(message, allowRecovery, detail, isSlowWarning) {
+            var statusElement = document.getElementById('status');
+            var errorElement = document.getElementById('error');
+            var actionsElement = document.getElementById('startup-actions');
+            _mcpeSlowWarningShown = isSlowWarning === true;
+            setStartupShellVisible(true);
+            if (statusElement && message) {
+                statusElement.textContent = message;
+            }
+            if (errorElement) {
+                errorElement.textContent = detail || 'The game could not finish starting.';
+                errorElement.style.display = 'block';
+            }
+            if (actionsElement) {
+                actionsElement.style.display = allowRecovery === false ? 'none' : 'flex';
+            }
+            if (allowRecovery !== false) refreshCachedBuildStatus();
+        }
+
+        function maybeFinishStartup() {
+            if (_mcpeStartupCompleted || !_mcpeBootstrapReady || !_mcpeFirstFrameReady) {
+                return;
+            }
+            _mcpeStartupCompleted = true;
+            if (_mcpeStartupWatchdogTimer) {
+                clearTimeout(_mcpeStartupWatchdogTimer);
+                _mcpeStartupWatchdogTimer = null;
+            }
+            try { sessionStorage.removeItem(_webglRecoveryReloadMarker); } catch (e) { }
+            var errorElement = document.getElementById('error');
+            var actionsElement = document.getElementById('startup-actions');
+            if (errorElement) errorElement.style.display = 'none';
+            if (actionsElement) actionsElement.style.display = 'none';
+            setStartupShellVisible(false);
+        }
+
+        function serviceWorkerRequest(type, payload, timeoutMs) {
+            if (!('serviceWorker' in navigator)) {
+                return Promise.reject(new Error('Service worker unavailable'));
+            }
+            return new Promise(function (resolve, reject) {
+                var settled = false;
+                var channel = null;
+                function closeChannel() {
+                    if (!channel) return;
+                    try { channel.port1.close(); } catch (e) { }
+                    try { channel.port2.close(); } catch (e) { }
+                    channel = null;
+                }
+                var timer = setTimeout(function () {
+                    if (settled) return;
+                    settled = true;
+                    closeChannel();
+                    reject(new Error(type + ' timed out'));
+                }, timeoutMs || 5000);
+                navigator.serviceWorker.ready.then(function (registration) {
+                    if (settled) return;
+                    var target = navigator.serviceWorker.controller || registration.active;
+                    if (!target) throw new Error('Service worker is not active');
+                    channel = new MessageChannel();
+                    channel.port1.onmessage = function (event) {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        var response = event && event.data ? event.data : {};
+                        closeChannel();
+                        resolve(response);
+                    };
+                    target.postMessage(Object.assign({ type: type }, payload || {}), [channel.port2]);
+                }).catch(function (error) {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    closeChannel();
+                    reject(error);
+                });
+            });
+        }
+
+        function refreshCachedBuildStatus() {
+            var cachedButton = document.getElementById('try-cached');
+            if (!cachedButton) return;
+            cachedButton.disabled = true;
+            serviceWorkerRequest('GET_CACHED_BUILD_STATUS', {}, 3000).then(function (status) {
+                cachedButton.disabled = !(status && status.hasCompleteBuild);
+            }).catch(function () {
+                cachedButton.disabled = true;
+            });
+        }
+
+        function getFreshNonce() {
+            try {
+                return new URLSearchParams(window.location.search || '').get('fresh') || '';
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function scheduleCurrentBuildCaching() {
+            if (!('serviceWorker' in navigator) || _mcpeCacheCompleted ||
+                _mcpeCacheJobPending || _mcpeCacheAttempts >= 3) return;
+            if (window.MCPEBridge &&
+                typeof window.MCPEBridge.hasPendingPersistentSync === 'function' &&
+                window.MCPEBridge.hasPendingPersistentSync()) {
+                if (!_mcpeCacheRetryTimer) {
+                    _mcpeCacheRetryTimer = setTimeout(scheduleCurrentBuildCaching, 500);
+                }
+                return;
+            }
+            if (_mcpeCacheRetryTimer) {
+                clearTimeout(_mcpeCacheRetryTimer);
+                _mcpeCacheRetryTimer = null;
+            }
+            _mcpeCacheJobPending = true;
+            var cacheWhenIdle = function () {
+                _mcpeCacheAttempts++;
+                serviceWorkerRequest('CACHE_CURRENT_BUILD', {
+                    buildId: MCPE_WEB_BUILD_ID,
+                    freshNonce: getFreshNonce()
+                }, 180000).then(function (result) {
+                    if (!result || result.ok !== true) {
+                        throw new Error(result && result.error ? result.error : 'Offline build cache did not complete.');
+                    }
+                    _mcpeCacheCompleted = true;
+                    _mcpeCacheJobPending = false;
+                    clearRecoveryQuery('fresh');
+                }).catch(function (err) {
+                    _mcpeCacheJobPending = false;
+                    console.warn('[Web-Port] Offline build cache failed:', err && err.message ? err.message : err);
+                    if (_mcpeCacheAttempts < 3) {
+                        _mcpeCacheRetryTimer = setTimeout(scheduleCurrentBuildCaching, 2500 * _mcpeCacheAttempts);
+                    }
+                });
+            };
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(cacheWhenIdle, { timeout: 2000 });
+            } else {
+                setTimeout(cacheWhenIdle, 750);
+            }
+        }
+
+        window.__mcpeOnFirstFrame = function () {
+            if (_mcpeFirstFrameReady) return;
+            _mcpeFirstFrameReady = true;
+            window.dispatchEvent(new Event('mcpe-first-frame'));
+            noteStartupStage('first frame');
+            scheduleCurrentBuildCaching();
+            maybeFinishStartup();
+        };
+
+        setStartupShellVisible(true);
+        flushStartupScriptSignals();
+        armStartupWatchdog(30000);
+
+        function renderStatus() {
+            if (_mcpeStartupCompleted) return;
+            var statusElement = document.getElementById('status');
+            if (statusElement) statusElement.textContent = _bootStatusText;
+        }
+
+        function markBootstrapReady() {
+            _mcpeBootstrapReady = true;
+            noteStartupStage('bootstrap ready');
+            maybeFinishStartup();
+        }
+
+var Module = {
+    canvas: ensureCanvas(),
+
+    getPreloadedPackage: function (remotePackageName, remotePackageSize) {
+        if (remotePackageName.indexOf('minecraft.data') !== -1) {
+            console.log('[Data Loader] Supplying merged Minecraft data');
+
+            return window.__loadMinecraftData().then(function (buffer) {
+                if (buffer.byteLength !== remotePackageSize) {
+                    throw new Error(
+                        '[Data Loader] Size mismatch! Expected: ' +
+                        remotePackageSize +
+                        ', received: ' +
+                        buffer.byteLength
+                    );
+                }
+
+                console.log('[Data Loader] Successfully supplied package:',
+                    buffer.byteLength, 'bytes');
+
+                return buffer;
+            });
+        }
+
+        return null;
+    },
+
+locateFile: function (path, scriptDirectory) {
+    var base = scriptDirectory || '';
+
+    if (path === 'minecraft.data') {
+        return base + path + '?' + MCPE_ASSET_QUERY;
+    }
+
+    if (path === 'minecraft.wasm') {
+        return base + path + '?' + MCPE_ASSET_QUERY;
+    }
+
+    return base + path;
+},
+
+            preRun: [function () {
+                setBootStatus('Restoring saved worlds…', 'preRun');
+                var waitingForStorage = false;
+                // Mount both the legacy and current roots so startup migration can
+                // read old data and write it into the new location in one run.
+                if (typeof FS !== 'undefined') {
+                    try { FS.mkdirTree("/home/webuser"); } catch (e) { }
+                    try { FS.mkdirTree("/home/webuser/minecraft"); } catch (e) { }
+                    try { FS.mkdirTree("/home/webuser/game"); } catch (e) { }
+
+                    var idbfs = (FS.filesystems && FS.filesystems.IDBFS) || (Module.IDBFS) || (window.IDBFS);
+                    if (idbfs) {
+                        waitingForStorage = true;
+                        try { FS.mount(idbfs, {}, "/home/webuser/minecraft"); } catch (e) { }
+                        FS.mount(idbfs, {}, "/home/webuser/game");
+
+                        // Block game start until IDBFS data is loaded
+                        addRunDependency('idbfs-load');
+                        var storageLoadAttempts = 0;
+                        var maxStorageLoadAttempts = 3;
+                        function loadPersistentStorage() {
+                            storageLoadAttempts++;
+                            FS.syncfs(true, function (err) {
+                                if (err) {
+                                    console.error('Storage load attempt ' + storageLoadAttempts + ' failed:', err);
+                                    if (storageLoadAttempts < maxStorageLoadAttempts) {
+                                        setBootStatus('Retrying saved worlds...', 'idbfs retry');
+                                        setTimeout(loadPersistentStorage, 750 * storageLoadAttempts);
+                                        return;
+                                    }
+                                    window.__mcpePersistentStorageLoadFailed = true;
+                                    if (_mcpeStartupWatchdogTimer) {
+                                        clearTimeout(_mcpeStartupWatchdogTimer);
+                                        _mcpeStartupWatchdogTimer = null;
+                                    }
+                                    showStartupError(
+                                        'Saved worlds could not be restored.',
+                                        true,
+                                        'The game was stopped before writing anything. Your existing saves have not been changed.'
+                                    );
+                                    return;
+                                }
+
+                                window.__mcpePersistentStorageLoaded = true;
+                                window.__mcpePersistentStorageLoadFailed = false;
+                                console.log('Worlds and options loaded from IndexedDB!');
+                                setBootStatus('Starting game…', 'idbfs ready');
+                                if (window.MCPEStorageTool && window.MCPEStorageTool.onFsReady) {
+                                    try {
+                                        window.MCPEStorageTool.onFsReady();
+                                    } catch (storageToolError) {
+                                        console.warn('Storage tool initialization failed:', storageToolError);
+                                    }
+                                }
+                                removeRunDependency('idbfs-load');
+                            });
+                        }
+
+                        var regionCompactor = window.MCPERegionCompactor;
+                        if (regionCompactor &&
+                            typeof regionCompactor.compactPersistedRegions === 'function') {
+                            setBootStatus('Optimizing saved worlds...', 'compacting Infinite regions');
+                            armStartupWatchdog(120000);
+                            Promise.resolve(regionCompactor.compactPersistedRegions())
+                                .then(function (stats) {
+                                    if (stats && stats.filesCompacted > 0) {
+                                        console.log(
+                                            '[Storage] Compacted ' + stats.filesCompacted +
+                                            ' Infinite region files and freed ' +
+                                            stats.bytesFreed + ' persisted bytes before restore.'
+                                        );
+                                    }
+                                })
+                                .catch(function (error) {
+                                    console.warn(
+                                        '[Storage] Pre-restore region compaction was skipped:',
+                                        error && error.message ? error.message : error
+                                    );
+                                })
+                                .then(function () {
+                                    setBootStatus('Restoring saved worlds...', 'preRun');
+                                    armStartupWatchdog(30000);
+                                    loadPersistentStorage();
+                                });
+                        } else {
+                            loadPersistentStorage();
+                        }
+                    }
+                }
+                if (!waitingForStorage) {
+                    setBootStatus('Starting game…', 'storage unavailable');
+                }
+            }],
+            postRun: [function () {
+                setBootStatus('Starting game…', 'postRun');
+                Promise.resolve().then(function () {
+                    var activeCanvas = ensureCanvas();
+                    if (!activeCanvas) {
+                        throw new Error('Canvas element missing during postRun');
+                    }
+                    MCPEBridge.keyboard.init();
+                    MCPEBridge.inputManager.init(activeCanvas);
+                    resizeCanvas();
+                    if (MCPEBridge.cosmetics && typeof MCPEBridge.cosmetics.init === 'function') {
+                        MCPEBridge.cosmetics.init();
+                    }
+                    markBootstrapReady();
+
+                    MCPEBridge.ensureGuestIdentity().then(function () {
+                        return loadRtcConfig().catch(function (err) {
+                            console.warn('[RTC] Config failed, initializing network with defaults:', err && err.message ? err.message : err);
+                        });
+                    }).then(function () {
+                        MCPEBridge.network.init();
+                    }).catch(function (err) {
+                        showStartupError(
+                            err && err.message ? err.message : 'Secure guest identity is unavailable.',
+                            true
+                        );
+                    });
+                }).catch(function (err) {
+                    var message = err && err.message ? err.message : String(err || 'The game failed to start.');
+                    showStartupError(message, true);
+                });
+
+                function applyValidatedSession(data) {
+                    if (data && data.csrfToken) {
+                        window.__orynxCsrfToken = data.csrfToken;
+                    }
+                    if (data && data.authenticated) {
+                        if (window.Module && window.Module.ccall) {
+                            Module.ccall('mcpe_setAuthState', 'v', ['number', 'string'], [1, data.username]);
+                        }
+                        if (window.MCPEBridge && typeof window.MCPEBridge.setAuthenticatedSession === 'function') {
+                            window.MCPEBridge.setAuthenticatedSession(data.username, data.mcpeUuid, data);
+                        }
+                        if (window.MCPEBridge && typeof window.MCPEBridge.reconnectLobby === 'function') {
+                            window.MCPEBridge.reconnectLobby();
+                        }
+                        return;
+                    }
+                    if (window.MCPEBridge && typeof window.MCPEBridge.clearAuthenticatedSession === 'function') {
+                        return window.MCPEBridge.clearAuthenticatedSession(
+                            '',
+                            !!(data && data.guestIdentityUnavailable)
+                        );
+                    }
+                }
+
+                function validateRuntimeSession() {
+                    return window.MCPEBridge.ensureGuestIdentity()
+                        .then(function () {
+                            return fetch('/auth/validate', {
+                                cache: 'no-store',
+                                credentials: 'same-origin',
+                                headers: {
+                                    'X-Orynx-Guest-Key': window.MCPEBridge.getGuestIdentityKey()
+                                }
+                            });
+                        })
+                        .then(res => res.text().then(text => {
+                            let data = { authenticated: false };
+                            if (text) {
+                                try {
+                                    data = JSON.parse(text);
+                                } catch (e) {
+                                    throw new Error('Invalid auth validation response');
+                                }
+                            }
+                            return data;
+                        }))
+                        .then(applyValidatedSession);
+                }
+
+                function consumeBrowserAuthResult() {
+                    try {
+                        var raw = localStorage.getItem('mcpe_browser_auth_result');
+                        if (!raw) {
+                            return;
+                        }
+                        localStorage.removeItem('mcpe_browser_auth_result');
+                    } catch (err) {
+                        return;
+                    }
+                    validateRuntimeSession().catch(err => console.log('[Auth] Browser auth refresh failed.'));
+                }
+
+                window.addEventListener('storage', function (event) {
+                    if (event && event.key === 'mcpe_browser_auth_result' && event.newValue) {
+                        consumeBrowserAuthResult();
+                    }
+                });
+
+                // Validate session on startup
+                validateRuntimeSession()
+                    .then(consumeBrowserAuthResult)
+                    .catch(err => console.log("[Auth] Offline or validation failed. Defaulting to Guest."));
+            }],
+            print: (function () {
+                return function (text) {
+                    if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
+                    console.log(text);
+                };
+            })(),
+            onAbort: function (reason) {
+                var message = reason ? String(reason) : 'The game failed to start.';
+                showStartupError(message, true);
+            },
+            setStatus: function (text) {
+                if (!Module.setStatus.last) Module.setStatus.last = { time: Date.now(), text: '' };
+                if (text === Module.setStatus.last.text) return;
+                Module.setStatus.last = { time: Date.now(), text: text };
+                noteStartupStage(text || 'status update');
+                if (/downloading|preparing/i.test(text || '')) {
+                    setBootStatus('Loading game files…', text || 'loading files');
+                } else if (/running/i.test(text || '')) {
+                    setBootStatus('Starting game…', text || 'running');
+                }
+            }
+        };
+
+        window.addEventListener('load', function () {
+            var button = document.getElementById('storage-tool-button');
+            var retryButton = document.getElementById('retry-latest');
+            var cachedButton = document.getElementById('try-cached');
+            var freshButton = document.getElementById('download-fresh');
+
+            function syncBeforeRecovery() {
+                // Never flush an empty in-memory filesystem after IDBFS restore failed.
+                if (window.__mcpePersistentStorageLoaded !== true) {
+                    return Promise.resolve();
+                }
+                try {
+                    if (window.MCPEBridge && typeof window.MCPEBridge.syncFS === 'function') {
+                        return Promise.resolve(window.MCPEBridge.syncFS(false)).catch(function () { });
+                    }
+                } catch (e) { }
+                return Promise.resolve();
+            }
+
+            function buildRecoveryUrl(mode, freshNonce) {
+                var current = new URL(window.location.href);
+                var target = new URL('./', current);
+                ['storageTool'].forEach(function (name) {
+                    var value = current.searchParams.get(name);
+                    if (value) target.searchParams.set(name, value);
+                });
+                if (mode === 'cached') target.searchParams.set('preferCache', '1');
+                if (mode === 'fresh') target.searchParams.set('fresh', freshNonce || Date.now().toString(36));
+                if (mode === 'retry') target.searchParams.set('retry', Date.now().toString(36));
+                return target.toString();
+            }
+
+            function probeFreshDownload(freshNonce) {
+                if (navigator.onLine === false) {
+                    return Promise.reject(new Error('Connect to the internet before downloading a fresh copy.'));
+                }
+                var controller = typeof AbortController === 'function' ? new AbortController() : null;
+                var timeout = setTimeout(function () {
+                    if (controller) controller.abort();
+                }, 8000);
+                var probeUrl = new URL('./index.html', window.location.href);
+                probeUrl.searchParams.set('fresh', freshNonce);
+                return fetch(probeUrl.toString(), {
+                    cache: 'reload',
+                    credentials: 'same-origin',
+                    signal: controller ? controller.signal : undefined
+                }).then(function (response) {
+                    if (!response || !response.ok) throw new Error('The latest game files are not reachable yet.');
+                    return response;
+                }).finally(function () {
+                    clearTimeout(timeout);
+                });
+            }
+
+            if (retryButton) {
+                retryButton.addEventListener('click', function () {
+                    retryButton.disabled = true;
+                    syncBeforeRecovery().then(function () {
+                        window.location.replace(buildRecoveryUrl('retry'));
+                    });
+                });
+            }
+            if (cachedButton) {
+                cachedButton.addEventListener('click', function () {
+                    cachedButton.disabled = true;
+                    serviceWorkerRequest('USE_LAST_COMPLETE_BUILD', {}, 4000).then(function (result) {
+                        if (!result || result.ok !== true) throw new Error('No saved game version is available.');
+                        return syncBeforeRecovery();
+                    }).then(function () {
+                        window.location.replace(buildRecoveryUrl('cached'));
+                    }).catch(function (err) {
+                        showStartupError('No saved version is available.', true,
+                            err && err.message ? err.message : 'Connect to the internet once to save the game for offline use.');
+                    });
+                });
+            }
+            if (freshButton) {
+                freshButton.addEventListener('click', function () {
+                    freshButton.disabled = true;
+                    var freshNonce = Date.now().toString(36);
+                    probeFreshDownload(freshNonce)
+                        .then(syncBeforeRecovery)
+                        .then(function () {
+                            window.location.replace(buildRecoveryUrl('fresh', freshNonce));
+                        }).catch(function (err) {
+                            freshButton.disabled = false;
+                            showStartupError('A fresh copy is not available yet.', true,
+                                err && err.message ? err.message : 'Check your connection and try again.');
+                        });
+                });
+            }
+            if (button) {
+                var enabled = /[?&]storageTool=1\b/.test(window.location.search);
+                if (enabled) {
+                    button.style.display = 'block';
+                    button.addEventListener('click', function () {
+                        window.location.assign('/world-recovery.html');
+                    });
+                }
+            }
+        });
+
+        // Touch & mouse input is handled by C++ Emscripten callbacks (registered in main_web.h)
+        // No JavaScript handlers needed here - they would double-fire events
+        Module.preMainLoop = function () {
+            if (window.MCPEBridge && typeof MCPEBridge.beginFrame === 'function') {
+                MCPEBridge.beginFrame();
+            }
+        };
+        Module.postMainLoop = function () {
+            if (window.MCPEBridge && typeof MCPEBridge.noteFrameRendered === 'function') {
+                MCPEBridge.noteFrameRendered();
+            }
+        };
+
+        window.addEventListener('error', function (event) {
+            if (_mcpeStartupCompleted) return;
+            var message = event && event.message ? event.message : 'A startup error occurred.';
+            showStartupError(message, true);
+        });
+        window.addEventListener('unhandledrejection', function (event) {
+            if (_mcpeStartupCompleted) return;
+            var reason = event && event.reason;
+            var message = reason && reason.message ? reason.message : String(reason || 'A startup error occurred.');
+            showStartupError(message, true);
+        });
+
+    </script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+                if (_mcpeFirstFrameReady && !_mcpeCacheCompleted) {
+                    _mcpeCacheAttempts = 0;
+                    scheduleCurrentBuildCaching();
+                }
+            });
+            navigator.serviceWorker.register('./sw.js?v=' + encodeURIComponent(MCPE_WEB_BUILD_ID), { updateViaCache: 'none' }).then(function (reg) {
+                console.log('[Web-Port] Service Worker registered.');
+                reg.addEventListener('updatefound', function () {
+                    var newWorker = reg.installing;
+                    if (!newWorker) return;
+                    newWorker.addEventListener('statechange', function () {
+                        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                            newWorker.postMessage({ type: 'SKIP_WAITING' });
+                        }
+                    });
+                });
+            }).catch(function (err) {
+                console.warn('[Web-Port] Service Worker registration failed:', err);
+            });
+        }
+    </script>
+    <script defer src="minecraft.js?v=game-web-f0f68fd911bc831e" onload="window.__mcpeScriptLoaded('minecraft.js')" onerror="window.__mcpeScriptFailed('minecraft.js')"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"86784178087b421bb362d4c46c5d4274","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+
+</html>
