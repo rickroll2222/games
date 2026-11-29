@@ -1,0 +1,173 @@
+<!doctype html>
+    <base href="https://cdn.jsdelivr.net/gh/rickroll2222/games/mari0/"><head>
+
+<html lang="en-us"><script>(function(){try{if(window.__nfAudioHook)return;var AC=window.AudioContext||window.webkitAudioContext;if(!AC||!window.AudioNode)return;window.__nfAudioHook=true;window.__nfAudioStreams=window.__nfAudioStreams||[];var ensureTap=function(c){if(!c.__nfTap){c.__nfTap=c.createMediaStreamDestination();window.__nfAudioStreams.push(c.__nfTap.stream);}return c.__nfTap;};var oc=window.AudioNode.prototype.connect;window.AudioNode.prototype.connect=function(d){var r=oc.apply(this,arguments);try{var c=this.context;if(c&&d===c.destination)oc.call(this,ensureTap(c));}catch(e){}return r;};var wrap=function(C){var P=function(){var c=Reflect.construct(C,arguments,P);try{ensureTap(c);}catch(e){}return c;};P.prototype=C.prototype;return P;};if(window.AudioContext)window.AudioContext=wrap(window.AudioContext);if(window.webkitAudioContext)window.webkitAudioContext=wrap(window.webkitAudioContext);}catch(e){}})();</script>
+<head><script>(function(){try{if(window.__nfAudioHook)return;var AC=window.AudioContext||window.webkitAudioContext;if(!AC||!window.AudioNode)return;window.__nfAudioHook=true;window.__nfAudioStreams=window.__nfAudioStreams||[];var ensureTap=function(c){if(!c.__nfTap){c.__nfTap=c.createMediaStreamDestination();window.__nfAudioStreams.push(c.__nfTap.stream);}return c.__nfTap;};var oc=window.AudioNode.prototype.connect;window.AudioNode.prototype.connect=function(d){var r=oc.apply(this,arguments);try{var c=this.context;if(c&&d===c.destination)oc.call(this,ensureTap(c));}catch(e){}return r;};var wrap=function(C){var P=function(){var c=Reflect.construct(C,arguments,P);try{ensureTap(c);}catch(e){}return c;};P.prototype=C.prototype;return P;};if(window.AudioContext)window.AudioContext=wrap(window.AudioContext);if(window.webkitAudioContext)window.webkitAudioContext=wrap(window.webkitAudioContext);}catch(e){}})();</script>
+<meta charset="utf-8">
+
+<style>
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: black; 
+}
+
+#game-container {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1311px;
+  height: 895px;
+  transform-origin: center;
+}
+
+canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+canvas:focus {
+  outline: none;
+}
+
+#loadingCanvas {
+  display: block;
+}
+
+progress {
+  position: fixed;
+  left: 50%;
+  top: 65%;
+  transform: translate(-50%, -50%);
+  width: 40%;
+}
+</style>
+</head>
+
+<body>
+
+<progress></progress>
+
+<div id="game-container">
+  <canvas id="canvas" tabindex="0"></canvas>
+</div>
+
+<canvas id="loadingCanvas" width="800" height="600"></canvas>
+
+<!-- dam this was hard to make -->
+<!-- this file also includes some iframe fixes, controls to be exact -->
+<script>
+document.hasFocus = () => true; 
+const BASE_W = 1311; 
+const BASE_H = 895;
+const ZOOM = 1;
+
+function applyScale() {
+  const container = document.getElementById("game-container");
+
+  const scale = Math.min(
+    window.innerWidth / BASE_W,
+    window.innerHeight / BASE_H
+  ) * ZOOM;
+
+  container.style.transform =
+    `translate(-50%, -50%) scale(${scale})`;
+}
+
+window.addEventListener("resize", applyScale);
+window.addEventListener("load", () => requestAnimationFrame(applyScale));
+</script>
+
+<script>
+var Module = {
+  arguments: ['./'],
+  printErr: console.error.bind(console),
+
+  canvas: (function () {
+    const canvas = document.getElementById("canvas");
+
+    canvas.addEventListener("webglcontextlost", function (e) {
+      alert("WebGL context lost. Reload required.");
+      e.preventDefault();
+    }, false);
+
+    return canvas;
+  })(),
+
+  setStatus: function (text) {
+    if (text) {
+      const ctx = document.getElementById("loadingCanvas").getContext("2d");
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.fillStyle = "black";
+      ctx.font = "20px Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(text, ctx.canvas.width / 2, ctx.canvas.height / 2);
+
+    } else if (this.didSyncFS && this.remainingDependencies === 0) {
+
+      document.querySelector("progress").style.display = "none";
+      document.getElementById("loadingCanvas").style.display = "none";
+
+      const canvas = document.getElementById("canvas");
+      canvas.style.display = "block";
+
+      applyScale();
+
+      this.callMain(this.arguments);
+    }
+  },
+
+  didSyncFS: false,
+  totalDependencies: 0,
+  remainingDependencies: 0,
+
+  monitorRunDependencies: function (left) {
+    this.remainingDependencies = left;
+    this.totalDependencies = Math.max(this.totalDependencies, left);
+
+    const done = this.totalDependencies - left;
+    document.querySelector("progress").value =
+      this.totalDependencies ? done / this.totalDependencies : 0;
+
+    this.setStatus(left
+      ? "Preparing... (" + done + "/" + this.totalDependencies + ")"
+      : "All downloads complete."
+    );
+  }
+};
+
+Module.setStatus("Downloading...");
+
+window.onerror = function () {
+  Module.setStatus("Exception thrown, see console");
+};
+</script>
+
+<script>
+document.addEventListener('contextmenu', function (e) {
+  e.preventDefault();
+});
+</script>
+<script>
+window.addEventListener("load", () => {
+  const canvas = document.getElementById("canvas");
+
+  canvas.focus();
+  window.focus();
+
+  canvas.addEventListener("click", () => {
+    canvas.focus();
+    window.focus();
+  });
+});
+</script>
+
+<script src="./game.js"></script>
+<script async src="./love.js"></script>
+
+</body>
+</html>
