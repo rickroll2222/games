@@ -1,0 +1,4 @@
+@font-face{font-family:'Andy Bold';src:local('Andy Bold'),url(../fonts/ANDYB.ttf) format('truetype');font-weight:700;font-style:normal}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Andy Bold","Segoe UI",Arial,sans-serif;color:#fff}
+canvas#game{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;cursor:none;background:#000}
+#err{position:fixed;left:0;bottom:0;background:#a00;color:#fff;font:12px monospace;padding:4px;z-index:9;display:none;max-width:100%;white-space:pre-wrap}
